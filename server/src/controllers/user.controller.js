@@ -1,6 +1,72 @@
 import User from "../models/User.js";
+import EmailVerification from "../models/EmailVerification.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { createHmac, randomInt, timingSafeEqual } from "crypto";
+import { sendVerificationEmail } from "../utils/email.js";
+
+const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
+
+const hashOtp = (email, otp) => {
+  const secret = process.env.ACCESS_TOKEN_SECRET;
+  if (!secret) throw new Error("ACCESS_TOKEN_SECRET is required to secure email verification codes.");
+  return createHmac("sha256", secret).update(`${email}:${otp}`).digest("hex");
+};
+
+export const sendRegistrationOtp = async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  if (!/^\S+@\S+\.\S+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  }
+
+  try {
+    const existingUser = await User.findOne({ email }).select("_id");
+    if (existingUser) {
+      return res.status(409).json({ success: false, message: "This email is already registered. Please sign in instead." });
+    }
+
+    const currentTime = new Date();
+    const existingVerification = await EmailVerification.findOne({ email });
+    const waitSeconds = existingVerification
+      ? Math.ceil((60_000 - (currentTime.getTime() - existingVerification.lastSentAt.getTime())) / 1000)
+      : 0;
+    if (waitSeconds > 0) {
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${waitSeconds} seconds before requesting another code.`,
+        retryAfter: waitSeconds,
+      });
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = hashOtp(email, otp);
+    await EmailVerification.findOneAndUpdate(
+      { email },
+      {
+        $set: {
+          otpHash,
+          expiresAt: new Date(currentTime.getTime() + 10 * 60 * 1000),
+          lastSentAt: currentTime,
+          attempts: 0,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    try {
+      await sendVerificationEmail({ email, otp });
+    } catch (sendError) {
+      await EmailVerification.deleteOne({ email, otpHash });
+      console.error("Registration OTP delivery failed:", sendError.message);
+      return res.status(503).json({ success: false, message: sendError.message });
+    }
+
+    return res.json({ success: true, message: "Verification code sent to your email. It expires in 10 minutes." });
+  } catch (error) {
+    console.error("Failed to send registration OTP:", error);
+    return res.status(500).json({ success: false, message: "Could not send the verification code. Please try again." });
+  }
+};
 
 // Helper to generate and set JWT cookie
 const generateTokenAndSetCookie = (res, userId) => {
@@ -21,12 +87,47 @@ const generateTokenAndSetCookie = (res, userId) => {
 // ✅ Register User
 export const registerUser = async (req, res) => {
   try {
-    const { name, phone, email, password } = req.body;
+    const { name, phone, password, otp } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const normalizedPhone = String(phone || "").trim();
 
-    // Check if user already exists
+    if (!name?.trim() || !/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ success: false, message: "Enter your name and a valid email address." });
+    }
+    if (!/^\d{10}$/.test(normalizedPhone)) {
+      return res.status(400).json({ success: false, message: "Phone number must contain exactly 10 digits." });
+    }
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+    }
+    if (!/^\d{6}$/.test(String(otp || ""))) {
+      return res.status(400).json({ success: false, message: "Enter the 6-digit email verification code." });
+    }
+
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({ success: false, message: "Email already registered" });
+      return res.status(409).json({ success: false, message: "This email is already registered. Please sign in instead." });
+    }
+
+    const verification = await EmailVerification.findOne({ email });
+    if (!verification || verification.expiresAt <= new Date()) {
+      return res.status(400).json({ success: false, message: "Verification code is missing or expired. Request a new code." });
+    }
+    if (verification.attempts >= 5) {
+      await EmailVerification.deleteOne({ _id: verification._id });
+      return res.status(429).json({ success: false, message: "Too many incorrect codes. Request a new verification code." });
+    }
+
+    const expectedHash = Buffer.from(verification.otpHash, "hex");
+    const submittedHash = Buffer.from(hashOtp(email, String(otp)), "hex");
+    if (expectedHash.length !== submittedHash.length || !timingSafeEqual(expectedHash, submittedHash)) {
+      verification.attempts += 1;
+      if (verification.attempts >= 5) {
+        await EmailVerification.deleteOne({ _id: verification._id });
+        return res.status(429).json({ success: false, message: "Too many incorrect codes. Request a new verification code." });
+      }
+      await verification.save();
+      return res.status(400).json({ success: false, message: "Incorrect verification code. Please check your email and try again." });
     }
 
     // Hash password
@@ -35,10 +136,12 @@ export const registerUser = async (req, res) => {
     // Create new user
     const newUser = await User.create({
       name,
-      phone,
+      phone: normalizedPhone,
       email,
       password: hashedPassword,
     });
+
+    await EmailVerification.deleteOne({ _id: verification._id });
 
     // Generate JWT and set cookie
     const token = generateTokenAndSetCookie(res, newUser._id);
@@ -56,6 +159,11 @@ export const registerUser = async (req, res) => {
     });
   } catch (err) {
     console.error("Error registering user:", err);
+    if (err.code === 11000) {
+      const field = Object.keys(err.keyPattern || {})[0];
+      const message = field === "phone" ? "This phone number is already registered." : "This email is already registered. Please sign in instead.";
+      return res.status(409).json({ success: false, message });
+    }
     res.status(500).json({ success: false, message: "Internal Server Error" });
   }
 };

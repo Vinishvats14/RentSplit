@@ -1,5 +1,5 @@
 import express from 'express';
-import { registerUser, loginUser, logoutUser } from '../controllers/user.controller.js';
+import { registerUser, loginUser, logoutUser, sendRegistrationOtp } from '../controllers/user.controller.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import User from '../models/User.js';
 import House from '../models/House.js';
@@ -7,6 +7,7 @@ import House from '../models/House.js';
 const router = express.Router();
 
 // Register new user
+router.post('/send-registration-otp', sendRegistrationOtp);
 router.post('/register', registerUser);
 
 // Login user (sets JWT cookie)

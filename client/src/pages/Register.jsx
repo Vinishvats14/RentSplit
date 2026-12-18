@@ -1,6 +1,6 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { registerUser } from "../api";
+import { registerUser, sendRegistrationOtp } from "../api";
 import { AuthContext } from "../context/AuthContext";
 import AuthShell from "../components/AuthShell";
 
@@ -8,18 +8,68 @@ export default function Register() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpMessage, setOtpMessage] = useState("");
+  const [resendCountdown, setResendCountdown] = useState(0);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (resendCountdown <= 0) return undefined;
+    const timer = window.setTimeout(() => setResendCountdown((remaining) => remaining - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCountdown]);
+
+  const requestOtp = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+      setError("Enter a valid email address before requesting a code.");
+      return;
+    }
+    if (otpSending || resendCountdown > 0) return;
+
+    setError("");
+    setOtpMessage("");
+    setOtpSending(true);
+    try {
+      const response = await sendRegistrationOtp(normalizedEmail);
+      setEmail(normalizedEmail);
+      setOtp("");
+      setOtpSent(true);
+      setOtpMessage(response.message || "OTP bhej diya gaya hai. Apna email check karein.");
+      setResendCountdown(60);
+    } catch (requestError) {
+      const retryAfter = Number(requestError.response?.data?.retryAfter || 0);
+      if (retryAfter > 0) setResendCountdown(retryAfter);
+      setError(requestError.response?.data?.message || "Could not send the verification code. Please try again.");
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!/^\d{10}$/.test(phone)) {
+      setError("Phone number must contain exactly 10 digits.");
+      return;
+    }
+    if (!otpSent) {
+      setError("Verify your email before creating an account.");
+      return;
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      setError("Enter the 6-digit code sent to your email.");
+      return;
+    }
     setSubmitting(true);
     try {
-      await registerUser({ name, phone, email, password });
+      await registerUser({ name, phone, email: email.trim().toLowerCase(), password, otp });
       await login();
       navigate("/");
     } catch (registrationError) {
@@ -44,12 +94,36 @@ export default function Register() {
         </div>
         <div>
           <label htmlFor="register-phone" className="mb-2 block text-sm font-medium text-gray-800">Phone number</label>
-          <input id="register-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+          <input id="register-phone" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{10}" placeholder="10-digit phone number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} required />
+          <p className="mt-1 text-xs text-gray-500">{phone.length}/10 digits</p>
         </div>
         <div>
           <label htmlFor="register-email" className="mb-2 block text-sm font-medium text-gray-800">Email address</label>
-          <input id="register-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input id="register-email" type="email" autoComplete="email" value={email} onBlur={(e) => {
+            if (e.relatedTarget?.id !== "send-register-otp" && !otpSent) requestOtp();
+          }} onChange={(e) => {
+            setEmail(e.target.value);
+            setOtp("");
+            setOtpSent(false);
+            setOtpMessage("");
+            setResendCountdown(0);
+          }} required />
+          {!otpSent && (
+            <button id="send-register-otp" type="button" onClick={requestOtp} disabled={otpSending} className="mt-2 text-sm font-semibold text-emerald-800 underline-offset-4 hover:underline disabled:opacity-60">
+              {otpSending ? "Sending code..." : "Send verification code"}
+            </button>
+          )}
         </div>
+        {otpSent && (
+          <div>
+            <label htmlFor="register-otp" className="mb-2 block text-sm font-medium text-gray-800">Email verification code</label>
+            <input id="register-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" placeholder="Enter 6-digit code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required />
+            {otpMessage && <p role="status" className="mt-2 text-sm text-emerald-800">{otpMessage}</p>}
+            <button type="button" onClick={requestOtp} disabled={otpSending || resendCountdown > 0} className="mt-2 text-sm font-semibold text-emerald-800 underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50">
+              {otpSending ? "Sending code..." : resendCountdown > 0 ? `Resend code in ${resendCountdown}s` : "Resend code"}
+            </button>
+          </div>
+        )}
         <div>
           <label htmlFor="register-password" className="mb-2 block text-sm font-medium text-gray-800">Password</label>
           <input id="register-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} required />

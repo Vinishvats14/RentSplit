@@ -23,6 +23,11 @@ export const registerUser = async (data) => {
   return res.data;
 };
 
+export const sendRegistrationOtp = async (email) => {
+  const res = await axios.post(`${API_BASE}/users/send-registration-otp`, { email });
+  return res.data;
+};
+
 // Login user (sets cookie in backend)
 export const loginUser = async (data) => {
   const res = await axios.post(`${API_BASE}/users/login`, data);
