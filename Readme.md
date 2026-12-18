@@ -17,19 +17,6 @@ RentSplit is a practical and user-friendly MERN-based web application designed t
 - Database: MongoDB  
 - File Uploads: Multer + Cloudinary  
 
-## 🖼️ Screenshots
-
-### 1️⃣ Dashboard View
-![Dashboard Screenshot](./client/src/screenshots/dashboard.png)
-
-### 2️⃣ Add Expense Page
-![Expense Screenshot](./client/src/screenshots/addExpense.png)
-
-### 3️⃣ ALL Expnese Page
-![Chart Screenshot](./client/src/screenshots/allExpense.png)
-
-### 4️⃣ Create Different Houses For Many Users
-![Receipt Screenshot](./client/src/screenshots/createHouse.png)
 
 
 🔧 Setup Instructions
