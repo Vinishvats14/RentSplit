@@ -5,6 +5,11 @@ import House from '../models/House.js';
 export const createHouse = async (req, res) => {
   try {
     const { name, address, description } = req.body;
+
+    const currentHouse = await House.findOne({ members: req.user._id });
+    if (currentHouse) {
+      return res.status(409).json({ message: "Leave your current house before creating or joining another one." });
+    }
     
     const house = await House.create({
       name,
@@ -56,7 +61,7 @@ export const updateHouse = async (req, res) => {
     }
     
     // Check if user is owner
-    if (house.owner.toString() !== req.user.id) {
+    if (house.owner?.toString() !== req.user.id) {
       return res.status(401).json({ message: 'Not authorized' });
     }
     
@@ -86,7 +91,7 @@ export const deleteHouse = async (req, res) => {
     }
     
     // Check if user is owner
-    if (house.owner.toString() !== req.user.id) {
+    if (house.owner?.toString() !== req.user.id) {
       return res.status(401).json({ message: 'Not authorized' });
     }
     
@@ -104,14 +109,25 @@ export const deleteHouse = async (req, res) => {
 export const joinHouse = async (req, res) => {
   try {
     const { inviteCode } = req.body;
-    const house = await House.findOne({ inviteCode });
+    const normalizedInviteCode = String(inviteCode || "").trim().toUpperCase();
+    if (!normalizedInviteCode) {
+      return res.status(400).json({ message: "Enter an invite code." });
+    }
+
+    const house = await House.findOne({ inviteCode: normalizedInviteCode });
 
     if (!house) return res.status(404).json({ message: "Invalid invite code" });
 
-    if (house.members.includes(req.user._id))
+    if (house.members.some((member) => member.toString() === req.user.id))
       return res.status(400).json({ message: "Already a member" });
 
+    const currentHouse = await House.findOne({ members: req.user._id });
+    if (currentHouse) {
+      return res.status(409).json({ message: "Leave your current house before joining another one." });
+    }
+
     house.members.push(req.user._id);
+    if (!house.owner) house.owner = req.user._id;
     await house.save();
 
     const populated = await House.findById(house._id)
@@ -137,19 +153,22 @@ export const leaveHouse = async (req, res) => {
     }
     
     // Check if user is a member
-    if (!house.members.includes(req.user.id)) {
+    if (!house.members.some((member) => member.toString() === req.user.id)) {
       return res.status(400).json({ message: 'Not a member' });
     }
     
-    // Owner cannot leave
-    if (house.owner.toString() === req.user.id) {
-      return res.status(400).json({ message: 'Owner cannot leave. Transfer ownership first.' });
+    const isOwner = house.owner?.toString() === req.user.id;
+    house.members = house.members.filter((member) => member.toString() !== req.user.id);
+    if (isOwner) {
+      house.owner = house.members[0] || null;
     }
-    
-    house.members = house.members.filter(member => member.toString() !== req.user.id);
     await house.save();
     
-    res.json({ message: 'Left house successfully' });
+    res.json({
+      success: true,
+      message: 'Left house successfully',
+      ownershipTransferred: isOwner && Boolean(house.owner),
+    });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }

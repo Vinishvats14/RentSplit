@@ -16,8 +16,10 @@ export default function EditExpense() {
     splitType: "equal",
     paidBy: "",
   });
+  const [customSplit, setCustomSplit] = useState([]);
   const [receiptFile, setReceiptFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
   // ✅ Fetch existing expense
   useEffect(() => {
@@ -33,6 +35,27 @@ export default function EditExpense() {
           splitType: exp.splitType || "equal",
           paidBy: exp.paidBy?._id || exp.paidBy || "",
         });
+        const members = exp.splitBetween || [];
+        const existingSplit = new Map(
+          (exp.customSplit || []).map((split) => [
+            split.user?._id || split.user,
+            Number(split.amount),
+          ])
+        );
+        const totalCents = Math.round(Number(exp.amount) * 100);
+        const baseCents = members.length ? Math.floor(totalCents / members.length) : 0;
+        const remainder = members.length ? totalCents % members.length : 0;
+        setCustomSplit(members.map((member, index) => {
+          const memberId = member._id || member;
+          const amountCents = existingSplit.has(memberId)
+            ? Math.round(existingSplit.get(memberId) * 100)
+            : baseCents + (index < remainder ? 1 : 0);
+          return {
+            user: memberId,
+            name: member.name || "House member",
+            amount: (amountCents / 100).toFixed(2),
+          };
+        }));
       } catch (err) {
         console.error("❌ Failed to fetch expense:", err);
         alert("Failed to fetch expense details");
@@ -56,6 +79,22 @@ export default function EditExpense() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+
+    if (Number(formData.amount) <= 0) {
+      setError("Amount must be greater than zero.");
+      return;
+    }
+
+    const splitTotalCents = customSplit.reduce(
+      (total, split) => total + Math.round(Number(split.amount || 0) * 100),
+      0
+    );
+    if (formData.splitType === "custom" && splitTotalCents !== Math.round(Number(formData.amount) * 100)) {
+      setError("Custom split amounts must add up to the expense amount.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -65,14 +104,20 @@ export default function EditExpense() {
       data.append("category", formData.category);
       data.append("splitType", formData.splitType);
       data.append("paidBy", formData.paidBy);
+      data.append("splitBetween", JSON.stringify(customSplit.map((split) => split.user)));
+      if (formData.splitType === "custom") {
+        data.append("customSplit", JSON.stringify(customSplit.map((split) => ({
+          user: split.user,
+          amount: Number(split.amount),
+        }))));
+      }
       if (receiptFile) data.append("receipt", receiptFile);
 
       await updateExpense(id, data);
-      alert("✅ Expense updated successfully!");
       navigate(`/expense/${id}`);
     } catch (err) {
       console.error("Error updating expense:", err);
-      alert("❌ Failed to update expense");
+      setError(err.response?.data?.message || "Failed to update expense. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -107,6 +152,8 @@ export default function EditExpense() {
           type="number"
           name="amount"
           placeholder="Amount"
+          min="0.01"
+          step="0.01"
           value={formData.amount}
           onChange={handleChange}
           className="border p-2 w-full rounded"
@@ -137,6 +184,32 @@ export default function EditExpense() {
           <option value="equal">Equal</option>
           <option value="custom">Custom</option>
         </select>
+
+        {formData.splitType === "custom" && (
+          <fieldset className="space-y-3 rounded border border-gray-200 p-4">
+            <legend className="px-1 text-sm font-medium text-gray-700">Custom shares</legend>
+            {customSplit.map((split, index) => (
+              <label key={split.user} className="flex items-center justify-between gap-4">
+                <span className="min-w-0 truncate">{split.name}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  aria-label={`Share for ${split.name}`}
+                  value={split.amount}
+                  onChange={(event) => {
+                    const updated = [...customSplit];
+                    updated[index] = { ...updated[index], amount: event.target.value };
+                    setCustomSplit(updated);
+                  }}
+                  className="w-32"
+                />
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
         {/* File upload */}
         <div>

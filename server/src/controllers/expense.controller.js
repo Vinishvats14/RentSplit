@@ -15,7 +15,10 @@ export const createExpense = async (req, res) => {
       customSplit,
     } = req.body;
 
-    console.log("🧾 Creating Expense:", { description, amount, paidBy, splitBetween });
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Amount must be greater than zero" });
+    }
 
     let receiptUrl = null;
     if (req.file) {
@@ -25,14 +28,14 @@ export const createExpense = async (req, res) => {
 
     // ✅ Validate custom split
     if (splitType === "custom" && Array.isArray(customSplit)) {
-      const totalCustomSplit = customSplit.reduce(
-        (sum, s) => sum + Number(s.amount || 0),
+      const totalCustomSplitCents = customSplit.reduce(
+        (sum, s) => sum + Math.round(Number(s.amount || 0) * 100),
         0
       );
-      if (totalCustomSplit !== Number(amount)) {
+      if (totalCustomSplitCents !== Math.round(numericAmount * 100)) {
         return res.status(400).json({
           success: false,
-          message: `Custom split total (${totalCustomSplit}) must equal expense amount (${amount})`,
+          message: "Custom split amounts must add up to the expense amount",
         });
       }
     }
@@ -80,7 +83,8 @@ export const getExpenseById = async (req, res) => {
     const { id } = req.params;
     const expense = await Expense.findById(id)
       .populate("paidBy", "name email")
-      .populate("splitBetween", "name email");
+      .populate("splitBetween", "name email")
+      .populate("customSplit.user", "name email");
 
     if (!expense) {
       return res.status(404).json({ success: false, message: "Expense not found" });
@@ -99,17 +103,54 @@ export const updateExpense = async (req, res) => {
     const expense = await Expense.findById(req.params.id);
     if (!expense) return res.status(404).json({ message: "Expense not found" });
 
+    const amount = Number(req.body.amount ?? expense.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: "Amount must be greater than zero" });
+    }
+
+    const splitType = req.body.splitType ?? expense.splitType;
+    let splitBetween = expense.splitBetween;
+    let customSplit = expense.customSplit;
+    try {
+      if (req.body.splitBetween !== undefined) {
+        splitBetween = JSON.parse(req.body.splitBetween);
+      }
+      if (req.body.customSplit !== undefined) {
+        customSplit = JSON.parse(req.body.customSplit);
+      }
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid expense split data" });
+    }
+
+    if (!Array.isArray(splitBetween) || (splitType === "custom" && !Array.isArray(customSplit))) {
+      return res.status(400).json({ success: false, message: "Invalid expense split data" });
+    }
+
+    if (splitType === "custom") {
+      const splitAmounts = customSplit.map((split) => Number(split.amount));
+      if (splitAmounts.some((splitAmount) => !Number.isFinite(splitAmount) || splitAmount < 0)) {
+        return res.status(400).json({ success: false, message: "Custom split amounts must be valid and non-negative" });
+      }
+
+      const totalSplitCents = splitAmounts.reduce((sum, splitAmount) => sum + Math.round(splitAmount * 100), 0);
+      if (totalSplitCents !== Math.round(amount * 100)) {
+        return res.status(400).json({ success: false, message: "Custom split amounts must add up to the expense amount" });
+      }
+    }
+
     let receiptUrl = expense.receipt;
     if (req.file) {
       const result = await uploadOnCloudinary(req.file.path);
       receiptUrl = result.secure_url;
     }
 
-    expense.description = req.body.description || expense.description;
-    expense.amount = req.body.amount || expense.amount;
-    expense.category = req.body.category || expense.category;
-    expense.splitType = req.body.splitType || expense.splitType;
-    expense.paidBy = req.body.paidBy || expense.paidBy;
+    expense.description = req.body.description ?? expense.description;
+    expense.amount = amount;
+    expense.category = req.body.category ?? expense.category;
+    expense.splitType = splitType;
+    expense.splitBetween = splitBetween;
+    expense.customSplit = splitType === "custom" ? customSplit : [];
+    expense.paidBy = req.body.paidBy ?? expense.paidBy;
     expense.receipt = receiptUrl;
 
     await expense.save();

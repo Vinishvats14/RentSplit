@@ -2,17 +2,16 @@
 import React from "react";
 import Sidebar from "./Sidebar";
 import { Outlet } from "react-router-dom";
+import PageHeader from "./PageHeader";
 
 const Layout = () => {
   return (
-    <div className="flex">
-      {/* Sidebar fixed on left */}
+    <div className="min-h-screen">
       <Sidebar />
-
-      {/* Page content area */}
-      <div className="ml-64 w-full min-h-screen bg-gray-50 p-6">
+      <main className="min-h-screen min-w-0 bg-gray-50 pb-20 lg:ml-64 lg:pb-0">
+        <PageHeader />
         <Outlet />
-      </div>
+      </main>
     </div>
   );
 };

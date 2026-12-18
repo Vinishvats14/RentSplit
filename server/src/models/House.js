@@ -4,7 +4,7 @@ const houseSchema = new mongoose.Schema({
   name: { type: String, required: true },
   address: { type: String, required: true },
   description: { type: String },
-  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   members: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   inviteCode: { type: String, unique: true },
 }, { timestamps: true });

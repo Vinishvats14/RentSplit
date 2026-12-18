@@ -7,18 +7,18 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    console.log("🔄 AuthProvider mounted - fetching profile");
+    if (!localStorage.getItem("token")) {
+      setLoading(false);
+      return;
+    }
     fetchProfile();
   }, []);
 
   const fetchProfile = async () => {
     try {
-      console.log("📡 Calling /users/me...");
       const response = await getProfile();
-        console.log("✅ Profile response:", response);
       setUser(response || null);
-    } catch (error) {
-      console.error("❌ Failed to fetch profile:", error);
+    } catch {
       setUser(null);
     } finally {
       setLoading(false);
@@ -30,13 +30,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    try {
-      await logoutUser();
-    } catch (err) {
-      console.error("Logout error:", err);
-    } finally {
-      setUser(null);
-    }
+    await logoutUser().catch(() => null);
+    setUser(null);
   };
 
   return (
