@@ -3,16 +3,16 @@ import { useState, useContext } from "react";
 import { createOrder, verifyPayment, settleExpense, getBalanceSheet } from "../api";
 import { AuthContext } from "../context/AuthContext";
 
-export default function Payment() {
+export default function Payment({ payment, onClose }) {
   const { user, setUser } = useContext(AuthContext);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const amount = searchParams.get("amount");
-  const to = searchParams.get("to");
-  const from = searchParams.get("from");
-  const expenseId = searchParams.get("expenseId");
-  const paidTo = searchParams.get("paidTo");
+  const amount = payment?.amount ?? searchParams.get("amount");
+  const to = payment?.to ?? searchParams.get("to");
+  const from = payment?.from ?? searchParams.get("from");
+  const expenseId = payment?.expenseId ?? searchParams.get("expenseId");
+  const paidTo = payment?.paidTo ?? searchParams.get("paidTo");
 
   const [loading, setLoading] = useState(false);
 
@@ -100,6 +100,7 @@ export default function Payment() {
               console.error("Failed to refresh balance after payment:", balanceErr);
             }
 
+            onClose?.();
             navigate("/dashboard?success=true", { replace: true });
           } catch (err) {
             console.error("Settlement error:", err);
@@ -109,6 +110,7 @@ export default function Payment() {
         prefill: {
           name: user?.name,
           email: user?.email,
+          contact: user?.phone,
         },
         theme: { color: "#4f46e5" },
       };
@@ -123,16 +125,24 @@ export default function Payment() {
     }
   };
 
-  return (
-    <div className="p-8 max-w-lg mx-auto">
-      <h1 className="text-3xl font-bold mb-4">💳 Payment</h1>
+  const content = (
+      <div className="w-full max-w-lg">
+      <header className="mb-4 flex items-center justify-between gap-4">
+        <h1 id="payment-modal-title" className="text-2xl font-bold text-slate-900">Payment</h1>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close payment" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+            <span aria-hidden="true">×</span>
+          </button>
+        )}
+      </header>
 
-      <div className="bg-white rounded-xl shadow p-6">
+      <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <p className="text-gray-700 text-lg mb-2">
           <b>{from}</b> has to pay <b>{to}</b>
         </p>
 
-        <p className="text-3xl font-bold text-blue-600 mb-4">₹{amount}</p>
+        {payment?.description && <p className="mb-2 text-sm text-slate-500">{payment.description}</p>}
+        <p className="mb-4 text-3xl font-bold text-blue-600">₹{Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
 
         <button
           onClick={startPayment}
@@ -142,6 +152,20 @@ export default function Payment() {
           {loading ? "Processing..." : "Pay Now"}
         </button>
       </div>
-    </div>
+      </div>
   );
+
+  if (onClose) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" className="w-full max-w-lg rounded-lg bg-slate-50 p-5 shadow-xl sm:p-6">
+          {content}
+        </section>
+      </div>
+    );
+  }
+
+  return <div className="mx-auto max-w-lg p-4 sm:p-8">{content}</div>;
 }

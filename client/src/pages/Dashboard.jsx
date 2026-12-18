@@ -6,9 +6,11 @@ import {
   getRecentExpenses,
   getMonthlySummary,
   getBalanceSheet,
+  getRecentPayments,
 } from "../api";
 import Loader from "../components/Loader";
 import ExpenseCard from "../components/ExpenseCard";
+import Payment from "./Payment";
 import {
   BarChart,
   Bar,
@@ -17,7 +19,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { ArrowLeftRight, BarChart3, CalendarDays, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, BarChart3, CalendarDays, Check, CreditCard, History, Users, Wallet, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const Dashboard = () => {
@@ -29,6 +31,11 @@ const Dashboard = () => {
   const [summary, setSummary] = useState([]);
   const [balance, setBalance] = useState({});
   const [loading, setLoading] = useState(true);
+  const [paymentHistoryOpen, setPaymentHistoryOpen] = useState(false);
+  const [recentPayments, setRecentPayments] = useState([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsError, setPaymentsError] = useState("");
+  const [selectedPayment, setSelectedPayment] = useState(null);
 
   // Normalize helpers
   const normalizeBalance = (b) => {
@@ -183,6 +190,28 @@ const Dashboard = () => {
 
   const formatCurrency = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
   const monthTotal = summary[new Date().getMonth()]?.amount || 0;
+  const openPayment = (item) => {
+    setSelectedPayment({
+      ...item,
+      to: item.to || "Housemate",
+      from: item.from || user.name,
+      paidTo: item.paidTo?._id || item.paidTo,
+      expenseId: item.expenseId?._id || item.expenseId,
+    });
+  };
+  const openPaymentHistory = async () => {
+    setPaymentHistoryOpen(true);
+    setPaymentsLoading(true);
+    setPaymentsError("");
+    try {
+      const response = await getRecentPayments();
+      setRecentPayments(response.payments || []);
+    } catch (error) {
+      setPaymentsError(error.response?.data?.message || "Could not load payment history.");
+    } finally {
+      setPaymentsLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
@@ -206,6 +235,41 @@ const Dashboard = () => {
             <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">{note}</p>
           </article>
         ))}
+      </section>
+
+      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="payments-to-make-title">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <CreditCard size={18} className="text-rose-600" aria-hidden="true" />
+            <h2 id="payments-to-make-title" className="text-base font-semibold text-slate-900">Payments to make</h2>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-semibold tabular-nums text-slate-700">{formatCurrency(balance.totalYouOwe)}</span>
+            <button type="button" onClick={openPaymentHistory} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
+              <History size={15} aria-hidden="true" /> Recent payments
+            </button>
+          </div>
+        </div>
+        {balance.youOweList?.length ? (
+          <ul className="divide-y divide-slate-100">
+            {balance.youOweList.map((item, index) => (
+              <li key={`${item.expenseId || "due"}-${index}`} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-900">{item.description || "Shared household expense"}</p>
+                  <p className="mt-1 text-xs text-slate-500">Pay {item.to || "your housemate"}</p>
+                </div>
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  <span className="text-sm font-semibold tabular-nums text-slate-900">{formatCurrency(item.amount)}</span>
+                  <button type="button" onClick={() => openPayment(item)} className="inline-flex items-center gap-2 rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700">
+                    <CreditCard size={15} aria-hidden="true" /> Pay now
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-5 py-5 text-sm text-slate-500">You're all caught up. No payments are due.</p>
+        )}
       </section>
 
       <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="monthly-summary-title">
@@ -252,6 +316,73 @@ const Dashboard = () => {
           recentExpenses.map((expense) => <ExpenseCard key={expense._id || expense.id} expense={expense} />)
         )}
       </section>
+
+      {paymentHistoryOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPaymentHistoryOpen(false);
+          }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="payment-history-title" className="flex max-h-[min(80vh,680px)] w-full max-w-xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+              <div>
+                <h2 id="payment-history-title" className="text-lg font-semibold text-slate-900">Recent payments</h2>
+                <p className="mt-1 text-sm text-slate-500">Verified successful payments</p>
+              </div>
+              <button type="button" onClick={() => setPaymentHistoryOpen(false)} aria-label="Close payment history" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="overflow-y-auto">
+              {paymentsLoading ? (
+                <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">Loading payment history...</p>
+              ) : paymentsError ? (
+                <p role="alert" className="m-5 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700">{paymentsError}</p>
+              ) : recentPayments.length === 0 ? (
+                <div className="px-5 py-12 text-center">
+                  <History size={22} className="mx-auto text-slate-400" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-medium text-slate-800">No successful payments yet</p>
+                  <p className="mt-1 text-xs text-slate-500">Completed payments will appear here.</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {recentPayments.map((payment) => {
+                    const paymentDate = payment.updatedAt || payment.createdAt;
+                    const isSentByUser = String(payment.paidBy?._id || payment.paidBy) === String(user._id || user.id);
+                    return (
+                      <li key={payment._id} className="flex items-start gap-3 px-5 py-4">
+                        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-700">
+                          <Check size={17} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <p className="truncate text-sm font-semibold text-slate-900">{payment.expenseId?.description || "Household payment"}</p>
+                            <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">{formatCurrency(payment.amount)}</p>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {isSentByUser ? `Paid to ${payment.paidTo?.name || "housemate"}` : `Received from ${payment.paidBy?.name || "housemate"}`}
+                            {payment.expenseId?.category ? ` · ${payment.expenseId.category}` : ""}
+                          </p>
+                          <time dateTime={paymentDate} className="mt-1 block text-xs text-slate-500">
+                            {paymentDate ? new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(paymentDate)) : "Date unavailable"}
+                          </time>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            <footer className="border-t border-slate-100 px-5 py-3 text-right">
+              <button type="button" onClick={() => setPaymentHistoryOpen(false)} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Close</button>
+            </footer>
+          </section>
+        </div>
+      )}
+      {selectedPayment && (
+        <Payment payment={selectedPayment} onClose={() => setSelectedPayment(null)} />
+      )}
     </div>
   );
 };

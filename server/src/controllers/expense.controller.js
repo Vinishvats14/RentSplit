@@ -7,6 +7,7 @@ export const createExpense = async (req, res) => {
     const {
       description,
       amount,
+      expenseDate,
       category,
       house,
       paidBy,
@@ -18,6 +19,11 @@ export const createExpense = async (req, res) => {
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       return res.status(400).json({ success: false, message: "Amount must be greater than zero" });
+    }
+
+    const parsedExpenseDate = expenseDate ? new Date(expenseDate) : new Date();
+    if (Number.isNaN(parsedExpenseDate.getTime())) {
+      return res.status(400).json({ success: false, message: "Expense date is invalid" });
     }
 
     let receiptUrl = null;
@@ -43,6 +49,7 @@ export const createExpense = async (req, res) => {
     const expense = new Expense({
       description,
       amount,
+      expenseDate: parsedExpenseDate,
       category,
       house,
       paidBy,
@@ -66,7 +73,7 @@ export const getExpensesByHouse = async (req, res) => {
   try {
     const { houseId } = req.params;
     const expenses = await Expense.find({ house: houseId })
-      .sort({ createdAt: -1 })
+      .sort({ expenseDate: -1, createdAt: -1 })
       .populate("paidBy", "name email")
       .populate("splitBetween", "name email");
 
@@ -108,6 +115,13 @@ export const updateExpense = async (req, res) => {
       return res.status(400).json({ success: false, message: "Amount must be greater than zero" });
     }
 
+    const parsedExpenseDate = req.body.expenseDate
+      ? new Date(req.body.expenseDate)
+      : expense.expenseDate || expense.createdAt;
+    if (Number.isNaN(new Date(parsedExpenseDate).getTime())) {
+      return res.status(400).json({ success: false, message: "Expense date is invalid" });
+    }
+
     const splitType = req.body.splitType ?? expense.splitType;
     let splitBetween = expense.splitBetween;
     let customSplit = expense.customSplit;
@@ -146,6 +160,7 @@ export const updateExpense = async (req, res) => {
 
     expense.description = req.body.description ?? expense.description;
     expense.amount = amount;
+    expense.expenseDate = parsedExpenseDate;
     expense.category = req.body.category ?? expense.category;
     expense.splitType = splitType;
     expense.splitBetween = splitBetween;
@@ -180,7 +195,7 @@ export const getRecentExpenses = async (req, res) => {
   console.log(`🕒 getRecentExpenses called for houseId: ${houseId}`);
   try {
     const recentExpenses = await Expense.find({ house: houseId })
-      .sort({ createdAt: -1 })
+      .sort({ expenseDate: -1, createdAt: -1 })
       .limit(10)
       .populate("paidBy", "name")
       .populate("splitBetween", "name");
@@ -196,14 +211,15 @@ export const getRecentExpenses = async (req, res) => {
 export const getMonthlySummary = async (req, res) => {
   const { houseId } = req.params;
   console.log(`📅 getMonthlySummary called for houseId: ${houseId}`);
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   try {
     const expenses = await Expense.find({ house: houseId });
     console.log(`📅 getMonthlySummary found ${expenses.length} expenses`);
     const summary = Array(12).fill(0);
     expenses.forEach((exp) => {
-      const month = new Date(exp.createdAt).getMonth();
-      if (new Date(exp.createdAt).getFullYear() === currentYear) {
+      const date = new Date(exp.expenseDate || exp.createdAt);
+      const month = date.getUTCMonth();
+      if (date.getUTCFullYear() === currentYear) {
         summary[month] += exp.amount;
       }
     });
@@ -259,6 +275,7 @@ export const getBalanceSheet = async (req, res) => {
               from: req.user.name,
               to: payerName,
               amount: share.toFixed(2),
+              description: exp.description,
               paidTo: exp.paidBy?._id,
               expenseId: exp._id,
             });
@@ -271,6 +288,7 @@ export const getBalanceSheet = async (req, res) => {
               from: uName,
               to: req.user.name,
               amount: share.toFixed(2),
+              description: exp.description,
               paidTo: req.user._id,
               expenseId: exp._id,
             });
@@ -291,6 +309,7 @@ export const getBalanceSheet = async (req, res) => {
               from: req.user.name,
               to: payerName,
               amount: shareAmount.toFixed(2),
+              description: exp.description,
               paidTo: exp.paidBy?._id,
               expenseId: exp._id,
             });
@@ -302,6 +321,7 @@ export const getBalanceSheet = async (req, res) => {
               from: uName,
               to: req.user.name,
               amount: shareAmount.toFixed(2),
+              description: exp.description,
               paidTo: req.user._id,
               expenseId: exp._id,
             });

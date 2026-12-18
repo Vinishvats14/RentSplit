@@ -10,6 +10,11 @@ const AddExpense = () => {
   const navigate = useNavigate();
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
+  const [expenseDate, setExpenseDate] = useState(() => {
+    const today = new Date();
+    today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+    return today.toISOString().slice(0, 10);
+  });
   const [category, setCategory] = useState("rent");
   const [splitType, setSplitType] = useState("equal");
   const [customSplit, setCustomSplit] = useState([]);
@@ -71,6 +76,7 @@ const AddExpense = () => {
       const expenseData = {
         description,
         amount: parseFloat(amount),
+        expenseDate,
         category,
         house: user?.house?._id,
         paidBy: user._id,
@@ -133,6 +139,11 @@ const AddExpense = () => {
                 <button key={preset} type="button" onClick={() => setAmount(String(preset))} className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700">₹{preset.toLocaleString("en-IN")}</button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="expense-date" className="mb-2 block text-sm font-medium text-slate-800">Expense date</label>
+            <input id="expense-date" type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} required />
           </div>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">

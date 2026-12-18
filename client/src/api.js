@@ -134,6 +134,11 @@ export const verifyPayment = async (data) => {
   return res.data;
 };
 
+export const getRecentPayments = async () => {
+  const res = await axios.get(`${API_BASE}/payment/recent`);
+  return res.data;
+};
+
 // ✅ Settle expense
 export const settleExpense = async (id) => {
   const res = await axios.put(`${API_BASE}/expenses/${id}/settle`);

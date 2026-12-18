@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 
 const ExpenseCard = ({ expense }) => {
   const paidBy = typeof expense.paidBy === "object" ? expense.paidBy?.name : expense.paidBy;
-  const createdAt = expense.createdAt ? new Date(expense.createdAt) : null;
-  const formattedDate = createdAt && !Number.isNaN(createdAt.getTime())
-    ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(createdAt)
+  const expenseDate = expense.expenseDate || expense.createdAt;
+  const dateParts = expenseDate ? String(expenseDate).slice(0, 10).split("-").map(Number) : [];
+  const dateValue = dateParts.length === 3 ? new Date(dateParts[0], dateParts[1] - 1, dateParts[2]) : null;
+  const formattedDate = dateValue && !Number.isNaN(dateValue.getTime())
+    ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(dateValue)
     : "Date unavailable";
   const category = expense.category || "other";
 
@@ -27,7 +29,7 @@ const ExpenseCard = ({ expense }) => {
           <span>Paid by {paidBy || "Unknown"}</span>
           <span aria-hidden="true">·</span>
           <CalendarDays size={13} aria-hidden="true" />
-          <time dateTime={createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.toISOString() : undefined}>{formattedDate}</time>
+          <time dateTime={dateValue && !Number.isNaN(dateValue.getTime()) ? dateValue.toISOString() : undefined}>{formattedDate}</time>
         </p>
       </div>
       <div className="flex items-center justify-between gap-3 sm:justify-end">

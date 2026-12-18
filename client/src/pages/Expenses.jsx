@@ -48,10 +48,12 @@ const Expenses = () => {
         return true;
       })
       .sort((left, right) => {
-        if (sort === "oldest") return new Date(left.createdAt) - new Date(right.createdAt);
+        const leftDate = new Date(left.expenseDate || left.createdAt);
+        const rightDate = new Date(right.expenseDate || right.createdAt);
+        if (sort === "oldest") return leftDate - rightDate;
         if (sort === "amount-high") return Number(right.amount) - Number(left.amount);
         if (sort === "amount-low") return Number(left.amount) - Number(right.amount);
-        return new Date(right.createdAt) - new Date(left.createdAt);
+        return rightDate - leftDate;
       });
   }, [expenses, filter, category, query, sort]);
 

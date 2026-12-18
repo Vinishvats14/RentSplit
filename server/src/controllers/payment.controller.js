@@ -66,3 +66,22 @@ export const verifyPayment = async (req, res) => {
     res.status(500).json({ success: false });
   }
 };
+
+export const getRecentPayments = async (req, res) => {
+  try {
+    const payments = await Payment.find({
+      status: "success",
+      $or: [{ paidBy: req.user._id }, { paidTo: req.user._id }],
+    })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .populate("paidBy", "name")
+      .populate("paidTo", "name")
+      .populate("expenseId", "description category");
+
+    res.json({ success: true, payments });
+  } catch (err) {
+    console.error("Failed to fetch recent payments:", err);
+    res.status(500).json({ success: false, message: "Could not load payment history." });
+  }
+};
